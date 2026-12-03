@@ -74,7 +74,7 @@ const ALIAS = { 'wolverhampton wanderers': 'wolves', 'nottingham forest': "nott'
   'inter milan': 'inter', 'ac milan': 'milan', 'sheffield wednesday': 'sheffield weds', 'queens park rangers': 'qpr',
   'west bromwich albion': 'west brom', 'bayer leverkusen': 'leverkusen', 'eintracht frankfurt': 'ein frankfurt', 'celta vigo': 'celta',
   'rayo vallecano': 'vallecano', 'real sociedad': 'sociedad', 'real betis': 'betis', 'espanyol': 'espanol', 'psv eindhoven': 'psv eindhoven',
-  'sporting lisbon': 'sp lisbon', 'sporting cp': 'sp lisbon', 'fc porto': 'porto', 'sc braga': 'sp braga', 'vitoria guimaraes': 'guimaraes',
+  'sporting lisbon': 'sp lisbon', 'sporting cp': 'sp lisbon', 'fc porto': 'porto', 'sc braga': 'sp braga', 'vitoria guimaraes': 'guimaraes', 'vitoria sc': 'guimaraes',
   'fenerbahce': 'fenerbahce', 'galatasaray': 'galatasaray', 'besiktas jk': 'besiktas', 'olympiacos piraeus': 'olympiakos', 'olympiacos': 'olympiakos',
   'panathinaikos': 'panathinaikos', 'aek athens': 'aek', 'paok thessaloniki': 'paok', 'paok': 'paok' };
 const STOP = new Set(['fc', 'cf', 'afc', 'sc', 'ac', 'as', 'ss', 'us', 'sv', 'vfb', 'vfl', 'tsg', 'fk', 'sk', 'if', 'bk', 'cd', 'ud', 'sd', 'rc', 'rcd', 'club', 'de', 'the', 'and', 'calcio', '1899', '1900', '1910', '04', '05', '1846', 'hotspur', 'albion']);
