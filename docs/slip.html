@@ -50,6 +50,7 @@ td small{color:var(--mute)}
 </header>
 <nav id="tabs">
   <button data-t="slip" class="on">Today</button>
+  <button data-t="pin">Pinnacle picks</button>
   <button data-t="value">Value board</button>
   <button data-t="movers">Price movers</button>
   <button data-t="past">Past picks</button>
@@ -59,6 +60,7 @@ td small{color:var(--mute)}
 </nav>
 <main>
   <section id="slip"></section>
+  <section id="pin" class="hide"></section>
   <section id="value" class="hide">
     <div class="toolbar"><input type="search" id="q" placeholder="Team or league"><select id="mk"><option value="">All three markets</option><option value="win">Win (home or away)</option><option value="over25">Over 2.5 goals</option><option value="ht15">Over 1.5 goals, 1st half</option></select><select id="fam"><option value="">All leagues</option><option value="less">Lesser-known only</option></select><select id="ref"><option value="">Any reference</option><option value="pin">Pinnacle only</option></select></div>
     <div class="card tw"><table id="vt"></table></div>
@@ -190,6 +192,22 @@ fetch('data/sm/slip.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : nu
     <div class="card tw"><h2>Recent runs</h2><table><tr><th>Time (UTC)</th><th>Job</th><th>Details</th></tr>${s.runs.map(r => {
       const { t, job, limits, calls, ...rest } = r; return `<tr><td>${esc(t.slice(5, 16).replace('T', ' '))}</td><td>${esc(job)}</td><td><small>${esc(JSON.stringify(rest))}</small></td></tr>`; }).join('')}</table></div>`;
   howText(d.settings);
+});
+
+
+// Pinnacle picks (from 2 Dec 2026): bet365 beating Pinnacle's fair price, every league, top few a day.
+fetch('data/sm/pinpicks.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null).then(d => {
+  const box = $('#pin');
+  if (!d) { box.innerHTML = '<div class="card empty">Pinnacle picks start with the first API-Football run.</div>'; return; }
+  const c = d.settings, P = d.perf;
+  const card = p => `<div class="pk"><div><div class="what">${esc(p.pick)}</div><div class="m">${esc(p.hn)} – ${esc(p.an)} · ${esc(p.lg)} · ${when(p.ts)}</div></div>
+    <div class="odds">${p.odds.toFixed(2)}<div class="m">bet365 · min ${p.minOdds.toFixed(2)}</div></div>
+    <div class="why">Pinnacle ${p.pinOdds ? p.pinOdds.toFixed(2) : '–'} → fair chance ${pct(p.fair0)} · edge ${sgn(p.edge0)} · Pinnacle margin ${pct(p.margin)} · moved ${pts(p.move0)} pts
+    ${p.clv != null ? ` · <b>later price: ${sgn(p.clv)}</b>` : ''} ${res(p)} ${p.profit != null ? eur(p.profit) : ''}</div></div>`;
+  box.innerHTML = `<div class="card"><h2>Pinnacle picks</h2><p class="note">Bet365 prices that beat Pinnacle's margin-free price by ${pct(c.minEdge, 0)}+, in every league with both prices (${d.tracked} upcoming matches tracked). Odds ${c.odds[0].toFixed(2)}–${c.odds[1].toFixed(2)}, Pinnacle's margin at most ${pct(c.maxMargin, 0)}, Pinnacle seen at two runs, its chance not down ${(c.maxAgainst * 100).toFixed(0)}+ points, kick-off within ${c.windowH} h. One pick per match, best ${c.perDay} a day by edge. "Min" = the lowest price still worth taking.</p>
+    <p><b>${P.logged}</b> picks · settled ${P.settled}, won ${P.won}, ${eur(P.profit)} (${sgn(P.roi)}) · beat Pinnacle's later price: ${P.clvN ? `${pct(P.clvPos, 0)} of ${P.clvN}, average ${sgn(P.clvAvg)}` : '–'}</p></div>
+    <div class="card"><h2>Upcoming</h2>${d.upcoming.map(card).join('') || '<div class="empty">None right now.</div>'}</div>
+    <div class="card"><h2>Past</h2>${d.history.map(card).join('') || '<div class="empty">None yet.</div>'}</div>`;
 });
 
 function pressText(r) {
