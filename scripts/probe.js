@@ -2,8 +2,11 @@
 // there?) and what an all-bookmakers odds page costs. Writes data/probe.json for review.
 const path = require('path');
 const { ROOT, writeJSON } = require('./lib');
+const rate = {};
 const get = async url => {
   const r = await fetch('https://v3.football.api-sports.io' + url, { headers: { 'x-apisports-key': process.env.APIFOOTBALL_KEY } });
+  // Per-minute and per-day limits as the API reports them (no key in these headers).
+  for (const h of ['x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-requests-limit', 'x-ratelimit-requests-remaining']) if (r.headers.get(h)) rate[h] = r.headers.get(h);
   return r.json();
 };
 (async () => {
@@ -32,6 +35,7 @@ const get = async url => {
       sampleBooks: resp[0] ? (resp[0].bookmakers || []).map(b => b.name) : [],
     };
   } catch (e) { out.oddsErr = e.message; }
+  out.rate = rate;
   writeJSON(path.join(ROOT, 'data/probe.json'), out);
   console.log(JSON.stringify(out).slice(0, 2000));
 })();
