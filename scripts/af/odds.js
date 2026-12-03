@@ -19,6 +19,10 @@ function record(rec, sum, tm) {
     if (v.cf != null) append(o.cf, [r4(v.cf)], tm, (l, x) => Math.abs(l[1] - x[0]) < 0.002);
     if (v.pf != null) append(o.pf, [r4(v.pf)], tm, (l, x) => Math.abs(l[1] - x[0]) < 0.002);
     for (const [id, pr] of Object.entries(v.tr)) append(o.tr[id] = o.tr[id] || [], [pr], tm, (l, x) => Math.abs(l[1] / x[0] - 1) < 0.005);
+    // ta: last snapshot each tracked bookmaker quoted it (tr keeps only changes, so a quiet price
+    // and a withdrawn one look the same without this). Used by scripts/sm/pinpicks.js.
+    o.ta = o.ta || {};
+    for (const id of Object.keys(v.tr)) o.ta[id] = tm;
     o.n = v.n; o.at = tm;
     if (v.pf != null) o.pfAt = tm;
   }
@@ -48,6 +52,12 @@ function rowsOf(item) {
 async function main() {
   if (!S.needKey('af/odds.js')) return;
   const st = S.loadState();
+  // Bookmaker names are needed to find Pinnacle and bet365 (history.js refreshes them weekly; on the
+  // very first run it hasn't run yet).
+  if (!Object.keys(st.books).length) {
+    try { for (const b of (await A.get('/odds/bookmakers')).response || []) st.books[b.id] = b.name; }
+    catch (e) { console.log('bookmakers failed:', e.message); }
+  }
   const mk = st.markets || { '1X2': 1, AH: 4, OU: 5, HOU: 6, BTTS: 8, DC: 12 };
   const marketName = {};
   for (const [name, id] of Object.entries(mk)) if (id) marketName[id] = name;
