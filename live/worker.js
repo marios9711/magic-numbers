@@ -1063,8 +1063,14 @@ export default {
         const t = await env.DB.prepare("SELECT v FROM meta WHERE k = 'test'").first();
         if (t && Date.now() - Number(t.v) < 600e3) return new Response(JSON.stringify({ ok: false, error: 'test already sent in the last 10 minutes' }), { headers });
         await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('test', ?)").bind(String(Date.now())).run();
-        const sent = await telegram(env, '✅ <b>Magic Numbers</b> live logger is connected. Live alerts and the daily slip will arrive here.').catch(() => false);
-        return new Response(JSON.stringify({ ok: true, sent, apiFootballKey: !!env.APIFOOTBALL_KEY, telegram: !!(env.TG_TOKEN && env.TG_CHAT) }), { headers });
+        // One message to each chat (Marios, 3 Dec: the live chat "Magic Numbers - Live" gets its own test).
+        const sent = await telegram(env, env.TG_LIVE_CHAT
+          ? '✅ <b>Magic Numbers</b> live logger is connected. The daily slip, Pinnacle picks and line-up checks will arrive here.'
+          : '✅ <b>Magic Numbers</b> live logger is connected. Live alerts and the daily slip will arrive here.').catch(() => false);
+        const sentLive = env.TG_LIVE_CHAT
+          ? await telegram(env, '✅ <b>Magic Numbers – Live</b> is connected. Live alerts and their results will arrive here.', null, env.TG_LIVE_CHAT).catch(() => false)
+          : null;
+        return new Response(JSON.stringify({ ok: true, sent, sentLive, apiFootballKey: !!env.APIFOOTBALL_KEY, telegram: !!(env.TG_TOKEN && env.TG_CHAT), liveChatSet: !!env.TG_LIVE_CHAT }), { headers });
       }
       const last = await env.DB.prepare("SELECT v FROM meta WHERE k = 'last'").first();
       const disp = await env.DB.prepare("SELECT v FROM meta WHERE k = 'dispatch'").first();
