@@ -265,14 +265,25 @@ const API = 'https://v3.football.api-sports.io';
 // API-Football replies are turned into the Sportmonks shapes the pattern code was written for
 // (participants, scores, state, currentperiod, events, statistics, lineups, trends), so match(),
 // timeline(), statsOf(), pressure(), slipOutcome() and teamCheck() are unchanged.
+// "Too many requests per minute" replies (3 Dec 2026): they come back on the worker even when the key has
+// ~297 of its 300 a minute left (checked from GitHub at the same time), so they look like a short
+// block on the shared Cloudflare address, not real overuse. Wait and try again, up to 2 more times.
+const AF_RETRY_MS = [4000, 9000];
 async function af(env, path, params = {}) {
   const q = new URLSearchParams(params).toString();
-  const r = await fetch(`${API}${path}${q ? '?' + q : ''}`, { headers: { 'x-apisports-key': env.APIFOOTBALL_KEY } });
-  if (!r.ok) throw new Error(`API-Football ${r.status} ${path}`);
-  const j = await r.json();
-  const errs = j.errors && (Array.isArray(j.errors) ? j.errors : Object.values(j.errors));
-  if (errs && errs.length) throw new Error(`API-Football ${path}: ${errs.join('; ')}`);
-  return j.response || [];
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(`${API}${path}${q ? '?' + q : ''}`, { headers: { 'x-apisports-key': env.APIFOOTBALL_KEY } });
+    let j = null, msg = null;
+    if (r.ok) {
+      j = await r.json();
+      const errs = j.errors && (Array.isArray(j.errors) ? j.errors : Object.values(j.errors));
+      if (errs && errs.length) msg = `API-Football ${path}: ${errs.join('; ')}`;
+    } else msg = `API-Football ${r.status} ${path}`;
+    if (!msg) return j.response || [];
+    const busy = r.status === 429 || /too many requests/i.test(msg);
+    if (!busy || attempt >= AF_RETRY_MS.length) throw new Error(attempt ? `${msg} (after ${attempt} retries)` : msg);
+    await sleep(AF_RETRY_MS[attempt]);
+  }
 }
 // Several fixtures in one call (at most 20 ids): includes events, line-ups and statistics.
 async function afMany(env, ids) {
