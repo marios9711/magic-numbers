@@ -53,6 +53,9 @@ jobs:
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: node scripts/sm/slip.js
+      - name: Pinnacle picks (bet365 beats Pinnacle, every league)
+        if: steps.key.outputs.on == 'yes'
+        run: node scripts/sm/pinpicks.js || echo "pinpicks.js failed"
       - name: Copy the live pattern log (Cloudflare worker)
         if: steps.key.outputs.on == 'yes'
         env:
