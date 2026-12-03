@@ -1,4 +1,4 @@
-// One-off check (2 API requests): which bookmakers API-Football offers on our plan (is Pinnacle
+// One-off check (3 API requests): the plan, which bookmakers API-Football offers on our plan (is Pinnacle
 // there?) and what an all-bookmakers odds page costs. Writes data/probe.json for review.
 const path = require('path');
 const { ROOT, writeJSON } = require('./lib');
@@ -8,6 +8,12 @@ const get = async url => {
 };
 (async () => {
   const out = { at: new Date().toISOString() };
+  // Plan check (Marios bought Pro on 3 Dec 2026): which plan this key is on, and today's use. No key in the output.
+  try {
+    const s = (await get('/status')).response || {};
+    out.plan = { plan: s.subscription && s.subscription.plan, active: s.subscription && s.subscription.active,
+      end: s.subscription && s.subscription.end, requests: s.requests };
+  } catch (e) { out.planErr = e.message; }
   try {
     const b = await get('/odds/bookmakers');
     out.bookmakers = (b.response || []).map(x => `${x.id}:${x.name}`);
