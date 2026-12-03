@@ -1,22 +1,30 @@
 # Magic Numbers Predictions
 
-Tests the method from *Οι μαγικοί αριθμοί του ποδοσφαίρου* (Κώστας Μπέζας) on real football matches worldwide, next to statistical models and real bookmaker prices.
+Started as a test of the method in *Οι μαγικοί αριθμοί του ποδοσφαίρου* (Κώστας Μπέζας). That method did not beat simple baselines, so the project now looks for **bookmaker prices that beat Pinnacle's** (the sharp market), and tracks live in-play patterns. Research tool, paper betting only, not betting advice.
 
-- **Daily job** (`.github/workflows/daily.yml`, 04:23 and 15:23 UTC): downloads yesterday's results and today's and tomorrow's fixtures from API-Football (3 requests), Bet365 odds for today and tomorrow (up to 20 requests), best prices across all bookmakers for the shortlisted Top 3 candidates (up to 10 requests), and rebuilds the site. About 66 requests a day at most.
-- **Website** (GitHub Pages, `docs/`): Daily Top 3, upcoming predictions, results, live performance, paper betting (with likely-range verdicts), a 2022–2024 backtest, a calculator and the method.
-- **Backtest job** (`.github/workflows/backtest.yml`): downloaded 42 leagues × 2022–2024 seasons into `data/seasons/` (finished; now uses 0 requests). Leagues are listed in `config.json`.
-- **One-off jobs** (run manually from the Actions tab): `history.yml` downloads historical bookmaker odds from football-data.co.uk into `data/hist/` (no API-Football requests); `probe.yml` checks which bookmakers the API offers (2 requests).
+Site: https://marios9711.github.io/magic-numbers/ (main site) · `slip.html` (daily slip, Pinnacle picks, live patterns).
 
-Requires the repository secret `APIFOOTBALL_KEY`.
+## What runs (as of 3 Dec 2026)
 
-## Scripts
+| Job | Where | When | What it does |
+|---|---|---|---|
+| **Daily slip (API-Football)** `.github/workflows/apifootball.yml` | GitHub Actions | 07:07, 13:07, 18:07, 23:07 Bucharest (started by the Cloudflare worker) | Fixtures and results (`scripts/af/results.js`), every bookmaker's odds for today + 2 days (`scripts/af/odds.js`), past seasons (`scripts/af/history.js`), the daily slip (`scripts/sm/slip.js`), **Pinnacle picks** (`scripts/sm/pinpicks.js`), Telegram messages (`scripts/sm/notify.js`). Data in `data/af/`, site data in `docs/data/sm/`. |
+| **Live logger** `live/worker.js` | Cloudflare Worker `magic-numbers-live` (D1 database) | every minute | Live matches from API-Football, live patterns (2-0 at 30', late two-goal lead, half-time 1-0 …), Telegram alerts, grading, line-up checks for slip picks. Deploys automatically from `live/` on every commit. |
+| **Backup source** `.github/workflows/fdco.yml` | GitHub Actions | 04:17 and 16:47 UTC (GitHub often starts it hours late) | football-data.co.uk fixtures/results/odds (`scripts/fdco.js`) + Pinnacle prices from The Odds API (`scripts/pinnacle.js`), builds the main site (`scripts/build.js` → `docs/data/`). |
+| **Probe** `.github/workflows/probe.yml` | GitHub Actions | by hand | Checks the API-Football plan and bookmaker list (3 requests) → `data/probe.json`. |
 
-- `scripts/collect.js`, `odds.js`, `shop.js`: data collection. `markets.js`: shared bookmaker-odds parser.
-- `scripts/build.js`: predictions, Top 3, paper betting and statistics into `docs/data/`.
-- `docs/engine.js`: the book's method. `scripts/ratings.js`: opponent-adjusted team ratings (1X2 and goal-line chances). `scripts/goals.js`: Over/Under model, value checks and margin removal (power method).
+## Secrets
+
+- GitHub: `APIFOOTBALL_KEY` (API-Football Pro, 7,500 requests/day), `ODDSAPI_KEY` (The Odds API, free 500 credits/month), `TG_TOKEN`, `TG_CHAT` (Telegram bot), `LIVE_LOG_URL` (worker address).
+- Cloudflare worker: `APIFOOTBALL_KEY`, `TG_TOKEN`, `TG_CHAT`, `TG_LIVE_CHAT`, `GH_TOKEN` (starts the slip workflow).
+
+## Kept for reference (nothing writes to these any more)
+
+- `data/sm/`: Sportmonks trial data (prices, picks, seasons), 12–25 Nov 2026. Used to test new rules.
+- `docs/api/`: the original book-method site (API-Football free plan), frozen on 10 Nov 2026. Its scripts (`scripts/collect.js`, `odds.js`, `shop.js`, `backtest.js`) and data (`data/days/`, `data/seasons/`, `data/odds.json`) are still here; the workflows that ran them were removed on 3 Dec 2026 and can be brought back from git history.
+- `data/hist/`: historical football-data.co.uk odds 2022–26 used for the price tests (downloaded once by the removed `history.yml`; `scripts/hist.js` still does it).
 
 ## Notes
 
-- Free API plan: 100 requests/day (max 10 a minute), dates limited to yesterday/today/tomorrow, past seasons 2022–2024. Teams need 6–7 recorded matches before they are predicted, so live predictions need a warm-up of a few weeks.
-- Results are judged on the 90-minute score. Friendlies are excluded.
-- Tested against real historical prices, no model here beats the bookmaker on its own; see the Method tab. Research tool, not betting advice.
+- Results are judged on the 90-minute score. Friendlies, youth, women's and reserve leagues are left out.
+- Picks are judged mainly on whether the price taken beat Pinnacle's later price (closing-line value), and on €10 paper stakes.
