@@ -80,7 +80,37 @@ async function send(text, replyTo) {
     for (const p of graded) sentR.add(p.id);
   }
 
+  // Pinnacle picks (scripts/sm/pinpicks.js, from 2 Dec 2026): own message, own results, same skip rule.
+  const pins = S.readJSON(S.p('pinpicks.json'), { picks: [] }).picks;
+  const pid = p => `pin:${p.id}`;
+  const freshPin = pins.filter(p => !sentP.has(pid(p)) && p.ts > S.now()).sort((a, b) => a.ts - b.ts);
+  if (freshPin.length) {
+    const hm = ts => new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Europe/Bucharest', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    const lines = [`📌 <b>Pinnacle picks</b> · ${freshPin.length} new`];
+    for (const p of freshPin) {
+      lines.push(`${night(p.ts) ? '🌙' : '•'} ${hm(p.ts)} ${esc(p.hn)} – ${esc(p.an)}\n   ${esc(S.label(p.key, p.hn, p.an))} · bet365 <b>${p.odds.toFixed(2)}</b> (min ${p.minOdds.toFixed(2)})`);
+    }
+    const mid = await send(lines.join('\n'));
+    for (const p of freshPin) { sentP.add(pid(p)); if (mid) msgIds[pid(p)] = mid; }
+  }
+  for (const p of pins) {
+    const k = pid(p);
+    if (sentS.has(k) || !sentP.has(k) || p.ts <= S.now() || p.fairL == null || p.fair0 == null) continue;
+    if (p.fairL - p.fair0 > -SKIP_DROP) continue;
+    const pc = x => `${Math.round(x * 100)}%`;
+    await send(`❌ <b>Skip</b> · ${esc(p.hn)} – ${esc(p.an)}\n${esc(S.label(p.key, p.hn, p.an))}: Pinnacle moved against it `
+      + `(chance ${pc(p.fair0)} → ${pc(p.fairL)})`, msgIds[k]).catch(e => console.log('skip msg failed', e.message));
+    sentS.add(k);
+  }
+  const gradedPin = pins.filter(p => p.r != null && !sentR.has(pid(p)) && sentP.has(pid(p)));
+  if (gradedPin.length) {
+    const lines = ['📊 <b>Pinnacle picks — results</b>'];
+    for (const p of gradedPin.slice(0, 25)) lines.push(`${p.r > 0 ? '✅' : p.r < 0 ? '❌' : '➖'} ${esc(p.hn)} – ${esc(p.an)}: ${esc(S.label(p.key, p.hn, p.an))} @ ${p.odds.toFixed(2)} (${esc(p.score)})`);
+    await send(lines.join('\n'));
+    for (const p of gradedPin) sentR.add(pid(p));
+  }
+
   S.writeJSON(msgFile, Object.fromEntries(Object.entries(msgIds).slice(-500)));
   S.writeJSON(S.p('notified.json'), { picks: [...sentP].slice(-3000), results: [...sentR].slice(-3000), skips: [...sentS].slice(-3000) });
-  console.log('notify.js', JSON.stringify({ newPicks: fresh.length, results: graded.length }));
+  console.log('notify.js', JSON.stringify({ newPicks: fresh.length, results: graded.length, pinPicks: freshPin.length, pinResults: gradedPin.length }));
 })().catch(e => { console.error('notify.js failed:', e.message); process.exitCode = 1; });
