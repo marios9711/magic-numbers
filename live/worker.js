@@ -66,6 +66,7 @@ const MIN_PRICE = 1.80;       // an alert whose best live price is below this is
 //   - at most MAX_ALERTS alerts in any ALERT_WINDOW seconds; the liveliest games go first
 const LIVELY_SHOTS = 3, LIVELY_CORNERS = 2;
 const MAX_ALERTS = 2, ALERT_WINDOW = 15 * 60;
+const RETRY_CHECKS = 3;        // checks a situation waits when the live price/stats call failed (API error)
 const RED_CARDS = [20, 21];   // event types: red card, second yellow
 const TREND = { 34: 'corners', 42: 'shots', 86: 'onTarget', 44: 'dangerous', 43: 'attacks' }; // trend type ids
 const FINISHED = /^(FT|AET|FT_PEN|AWARDED)$/;
@@ -268,7 +269,7 @@ const API = 'https://v3.football.api-sports.io';
 // "Too many requests per minute" replies (3 Dec 2026): they come back on the worker even when the key has
 // ~297 of its 300 a minute left (checked from GitHub at the same time), so they look like a short
 // block on the shared Cloudflare address, not real overuse. Wait and try again, up to 2 more times.
-const AF_RETRY_MS = [4000, 9000];
+const AF_RETRY_MS = [6000, 15000]; // longer waits from 4 Dec (4 s / 9 s were not enough in the evening)
 async function af(env, path, params = {}) {
   const q = new URLSearchParams(params).toString();
   for (let attempt = 0; ; attempt++) {
@@ -298,6 +299,8 @@ const STATE = { '1H': 'INPLAY_1ST_HALF', HT: 'HT', '2H': 'INPLAY_2ND_HALF', ET: 
 const STAT = { 'Corner Kicks': 'CORNERS', 'Total Shots': 'SHOTS_TOTAL', 'Shots on Goal': 'SHOTS_ON_TARGET' };
 // Leagues left out of the live alerts (thin or no live markets).
 const SKIP_LEAGUE = /friendl|u1[5-9]|u2[0-3]|youth|junior|women|femen|feminin|frauen|reserve|primavera/i;
+// Youth / reserve / women's sides by team name (4 Dec 2026: "Charlton Athletic U21" played in "Premier League 2").
+const SKIP_TEAM = /\b(u-?1[5-9]|u-?2[0-3]|reserves?|women)\b|\s(ii|b|w)$|\(w\)/i;
 
 // Goal events in order with the score after each ("result"), so timeline() reads them like Sportmonks.
 // Own goals: API-Football's team on an own goal is checked both ways; the reading that ends at the
@@ -473,7 +476,8 @@ async function inTable(env, table, col, keys, withValue) {
 // in the meta table as tl:<fixture>:<score>).
 async function scan(env, watch) {
   const now = Math.floor(Date.now() / 1000);
-  const raw = (await af(env, '/fixtures', { live: 'all' })).filter(x => !SKIP_LEAGUE.test((x.league && x.league.name) || ''));
+  const raw = (await af(env, '/fixtures', { live: 'all' })).filter(x => !SKIP_LEAGUE.test((x.league && x.league.name) || '')
+    && !SKIP_TEAM.test((x.teams && x.teams.home && x.teams.home.name) || '') && !SKIP_TEAM.test((x.teams && x.teams.away && x.teams.away.name) || ''));
   const list = raw.map(x => toSM(x));
   let graded = 0, watched = 0;
   try { graded = await liveSettle(env, list); } catch { /* graded later by settle() */ }
@@ -502,7 +506,7 @@ async function scan(env, watch) {
   const ids = live.map(({ f, m }) => `${f.id}:${m.key}`);
   const done = await inTable(env, 'triggers', 'id', ids);
   const checked = await inTable(env, 'meta', 'k', ids.map(id => `checked:${id}`));
-  let books = null, logged = 0, alerts = 0;
+  let books = null, logged = 0, alerts = 0, deferred = 0;
   const queue = [];
   for (const { f, m } of live) {
     const id = `${f.id}:${m.key}`;
@@ -523,7 +527,7 @@ async function scan(env, watch) {
     if (!m.info.pm) { try { m.info.pm = await prematch(env, f.id); } catch { m.info.pm = null; } }
     books = books || await bookNames(env);
     // Statistics now (one call) + the saved snapshots (last-10-minute pressure), and the live prices.
-    let d = f, odds = [];
+    let d = f, odds = [], statsErr = null, oddsErr = null;
     try {
       const stx = await af(env, '/fixtures/statistics', { fixture: f.id });
       const ps = await env.DB.prepare('SELECT v FROM meta WHERE k = ?').bind(`ps:${f.id}`).first();
@@ -532,8 +536,20 @@ async function scan(env, watch) {
       const nowPt = snapOf({ ...withStats, currentperiod: f.currentperiod });
       if (nowPt.m == null) nowPt.m = m.c.minute;
       d = { ...withStats, trends: trendsFrom([...pts.filter(p => p.m < nowPt.m), nowPt], f) };
-    } catch { /* log without stats */ }
-    try { odds = (await liveOdds(env, f.id)).rows; } catch { /* log without odds */ }
+    } catch (e) { statsErr = e.message; }
+    try { odds = (await liveOdds(env, f.id)).rows; } catch (e) { oddsErr = e.message; }
+    // An API error (e.g. "too many requests") is not "no live price" or "a quiet game": leave the situation
+    // for the next check, up to RETRY_CHECKS times, before deciding on what we have (Marios, 4 Dec 2026).
+    if (statsErr || oddsErr) {
+      const rk = `retry:${id}`, rr = await env.DB.prepare('SELECT v FROM meta WHERE k = ?').bind(rk).first();
+      const n = rr ? (JSON.parse(rr.v).n || 0) : 0;
+      if (n < RETRY_CHECKS) {
+        await env.DB.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').bind(rk, JSON.stringify({ n: n + 1, at: now, err: oddsErr || statsErr })).run();
+        deferred++;
+        continue;
+      }
+      m.info.apiErr = (oddsErr || statsErr).slice(0, 120);
+    }
     let P = PATTERNS[m.key];
     const line = P.line || m.s[0] + m.s[1] + 0.5;
     const prices = overPrices(odds, line, P.half, books);
@@ -555,8 +571,9 @@ async function scan(env, watch) {
     const tot10 = k => (p10 && p10[k] ? (Number(p10[k].home) || 0) + (Number(p10[k].away) || 0) : 0);
     const lively = tot10('shots') >= LIVELY_SHOTS || tot10('corners') >= LIVELY_CORNERS;
     const pmv = m.info.pm || {}, leadSide = m.s[0] > m.s[1] ? 'h' : 'a';
-    const held = !P.alert ? null : reds.length ? 'red card' : !best ? 'no live price' : best.price < MIN_PRICE ? `price below ${MIN_PRICE.toFixed(2)}`
+    const held = !P.alert ? null : reds.length ? 'red card' : !best ? (oddsErr ? 'no live price (API error)' : 'no live price') : best.price < MIN_PRICE ? `price below ${MIN_PRICE.toFixed(2)}`
       : (m.key === 'P75' && pmv.fav && pmv.fav === leadSide) ? 'favourite in front'
+      : ((m.key === 'P30' || m.key === 'P75') && statsErr) ? 'no stats (API error)'
       : ((m.key === 'P30' || m.key === 'P75') && !lively) ? `quiet last 10' (${tot10('shots')} shots, ${tot10('corners')} corners)`
       : null;
     const when = m.c.ht ? 'HT' : `${m.c.minute}'`;
@@ -588,7 +605,7 @@ async function scan(env, watch) {
       logged++;
     }
   }
-  return { live: list.length, maybe: pre.length, candidates: live.length, logged, alerts, graded, watched };
+  return { live: list.length, maybe: pre.length, candidates: live.length, logged, alerts, graded, watched, deferred };
 }
 
 async function logTrigger(env, { id, f, m, now, sc, lg, H, A, line, best, prices, st, reds, p10, held }, sent) {
@@ -946,9 +963,9 @@ async function dispatchSlip(env) {
   return startSlipJob(env);
 }
 
-// Each cron run (once a minute) checks twice: at 0 and 30 seconds.
-// API-Football Pro: 7,500 calls a day. Two checks a minute (one call each) = 2,880 a day.
-const CHECKS_PER_RUN = 2, CHECK_EVERY_MS = 30000;
+// Each cron run (once a minute) checks once (Marios, 4 Dec 2026: was twice, at 0 and 30 seconds; the
+// second check kept hitting API-Football's "too many requests" block on the Cloudflare address).
+const CHECKS_PER_RUN = 1, CHECK_EVERY_MS = 30000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function run(env, checks = CHECKS_PER_RUN, every = CHECK_EVERY_MS) {
@@ -961,7 +978,7 @@ async function run(env, checks = CHECKS_PER_RUN, every = CHECK_EVERY_MS) {
     try {
       const r = await scan(env, i === 0 && new Date(t0).getUTCMinutes() % WATCH_EVERY_MIN === 0);
       out.checks++; out.live = r.live; out.maybe = Math.max(out.maybe, r.maybe);
-      out.candidates += r.candidates; out.watched = (out.watched || 0) + (r.watched || 0); out.logged += r.logged; out.alerts += r.alerts; out.graded = (out.graded || 0) + (r.graded || 0);
+      out.candidates += r.candidates; out.deferred = (out.deferred || 0) + (r.deferred || 0); out.watched = (out.watched || 0) + (r.watched || 0); out.logged += r.logged; out.alerts += r.alerts; out.graded = (out.graded || 0) + (r.graded || 0);
     } catch (e) { out.errors++; out.error = e.message; }
   }
   if (new Date(t0).getUTCMinutes() % 2 === 0) {
@@ -974,7 +991,7 @@ async function run(env, checks = CHECKS_PER_RUN, every = CHECK_EVERY_MS) {
   }
   if (new Date(t0).getUTCMinutes() % 10 === 0) {
     // forget cached goal timelines older than 6 hours
-    await env.DB.prepare("DELETE FROM meta WHERE (k LIKE 'tl:%' OR k LIKE 'ps:%') AND json_extract(v, '$.at') < ?").bind(Math.floor(t0 / 1000) - 6 * 3600).run();
+    await env.DB.prepare("DELETE FROM meta WHERE (k LIKE 'tl:%' OR k LIKE 'ps:%' OR k LIKE 'retry:%') AND json_extract(v, '$.at') < ?").bind(Math.floor(t0 / 1000) - 6 * 3600).run();
   }
   await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('last', ?)").bind(JSON.stringify({ at: new Date().toISOString(), ...out })).run();
   return out;
