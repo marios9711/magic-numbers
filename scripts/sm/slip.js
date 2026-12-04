@@ -36,6 +36,8 @@ const FAMOUS_LIST = [
   ['england', 'premier league'], ['spain', 'la liga'], ['italy', 'serie a'], ['germany', 'bundesliga'],
   ['france', 'ligue 1'], ['netherlands', 'eredivisie'], ['portugal', 'liga portugal'], ['portugal', 'primeira liga'],
 ];
+// Youth / reserve / women's sides by team name (4 Dec 2026: "Charlton Athletic U21" in "Premier League 2").
+const SKIP_TEAM = /\b(u-?1[5-9]|u-?2[0-3]|reserves?|women)\b|\s(ii|b|w)$|\(w\)/i;
 const isFamous = L => !!L && (/champions league|europa league|conference league/i.test(L.name || '')
   || FAMOUS_LIST.some(([c, n]) => (L.country || '').toLowerCase() === c && (L.name || '').toLowerCase() === n));
 
@@ -119,9 +121,11 @@ const isFamous = L => !!L && (/champions league|europa league|conference league/
   const have = new Set(log.picks.map(x => x.id));
   // One pick per match, ever: a match seen again on a later day (or the other side of it) is skipped.
   const usedFixtures = new Set(log.picks.map(x => x.fid));
+  // A match already sent as a Pinnacle pick is not repeated in the slip (Marios, 4 Dec 2026).
+  for (const x of S.readJSON(S.p('pinpicks.json'), { picks: [] }).picks) usedFixtures.add(x.fid);
   const count = {};
   for (const x of log.picks) if (x.day === today) count[x.grp] = (count[x.grp] || 0) + 1;
-  const ok = x => x.live && x.grp && !x.block && !(CFG.skipFamous && x.famous)
+  const ok = x => x.live && x.grp && !x.block && !(CFG.skipFamous && x.famous) && !SKIP_TEAM.test(x.hn || '') && !SKIP_TEAM.test(x.an || '')
     && x.ts > nowS + CFG.minLeadMin * 60 && x.ts < nowS + CFG.windowH * 3600
     && x.odds >= CFG.odds[x.grp][0] && x.odds <= CFG.odds[x.grp][1] && x.n >= CFG.minBooks
     && x.edge >= (x.ref === 'pin' ? CFG.minEdgePin : CFG.minEdgeCons) && x.move > -CFG.maxAgainst

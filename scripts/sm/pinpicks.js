@@ -22,6 +22,8 @@ const CFG = {
   minLeadMin: 30, windowH: 24, perDay: 5, stake: 10, tz: 'Europe/Bucharest',
 };
 const SKIP_LEAGUE = /friendl|u1[5-9]|u2[0-3]|youth|junior|women|femen|feminin|frauen|reserve|primavera|\bii\b|\bb team\b/i;
+// Youth / reserve / women's sides by team name (4 Dec 2026: "Charlton Athletic U21" in "Premier League 2").
+const SKIP_TEAM = /\b(u-?1[5-9]|u-?2[0-3]|reserves?|women)\b|\s(ii|b|w)$|\(w\)/i;
 const GROUP = { '1': ['1', 'X', '2'], X: ['1', 'X', '2'], '2': ['1', 'X', '2'], 'O2.5': ['O2.5', 'U2.5'], 'U2.5': ['O2.5', 'U2.5'] };
 const localDay = ts => new Date(ts * 1000).toLocaleDateString('sv-SE', { timeZone: CFG.tz });
 const r3 = x => (x == null ? null : Math.round(x * 1000) / 1000);
@@ -37,7 +39,7 @@ function bookIds(books) {
 function candidates(rec, T, ids, leagueName) {
   const out = [];
   if (!ids.pin || !ids.b365 || !rec.o) return out;
-  if (SKIP_LEAGUE.test(leagueName || '')) return out;
+  if (SKIP_LEAGUE.test(leagueName || '') || SKIP_TEAM.test(rec.hn || '') || SKIP_TEAM.test(rec.an || '')) return out;
   for (const key of CFG.keys) {
     const o = rec.o[key];
     if (!o) continue;
@@ -66,8 +68,8 @@ const passes = (c, rec, T) => c.edge >= CFG.minEdge && c.odds >= CFG.odds[0] && 
   && rec.ts > T * 60 + CFG.minLeadMin * 60 && rec.ts < T * 60 + CFG.windowH * 3600;
 
 // New picks for snapshot minute T, given the log so far (mutates log).
-function pick(recs, T, ids, leagueName, log) {
-  const used = new Set(log.map(x => x.fid)), count = {};
+function pick(recs, T, ids, leagueName, log, skip = new Set()) {
+  const used = new Set([...log.map(x => x.fid), ...skip]), count = {};
   for (const x of log) count[x.day] = (count[x.day] || 0) + 1;
   const cands = [];
   for (const rec of recs) {
@@ -160,7 +162,9 @@ function main() {
   for (const rec of recs) rec._T = rec.snaps.slice(-1)[0];
   const groups = new Map();
   for (const rec of recs) { const g = groups.get(rec._T) || []; g.push(rec); groups.set(rec._T, g); }
-  for (const [t, g] of [...groups].sort((a, b) => a[0] - b[0])) fresh.push(...pick(g, t, ids, leagueName, data.picks));
+  // Matches already on the daily slip are not repeated as Pinnacle picks (Marios, 4 Dec 2026).
+  const onSlip = new Set(S.readJSON(S.p('picks.json'), { picks: [] }).picks.map(x => x.fid));
+  for (const [t, g] of [...groups].sort((a, b) => a[0] - b[0])) fresh.push(...pick(g, t, ids, leagueName, data.picks, onSlip));
   for (const rec of recs) delete rec._T;
   const result = results(st, new Set(data.picks.map(x => x.lg)));
   update(data.picks, byFid, T, ids, result);
