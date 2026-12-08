@@ -42,6 +42,12 @@ jobs:
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: node scripts/af/odds.js || echo "odds.js failed — slip uses the previous snapshot"
+      - name: Corners and cards of past matches (Stats value)
+        if: steps.key.outputs.on == 'yes'
+        timeout-minutes: 10
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+        run: node scripts/af/ccstats.js || echo "ccstats.js failed — carries on next run"
       - name: Bookmakers, league types and past seasons (until all downloaded)
         if: steps.key.outputs.on == 'yes'
         timeout-minutes: 20
@@ -56,6 +62,9 @@ jobs:
       - name: Pinnacle picks (bet365 beats Pinnacle, every league)
         if: steps.key.outputs.on == 'yes'
         run: node scripts/sm/pinpicks.js || echo "pinpicks.js failed"
+      - name: Stats value (corners and cards, paper only)
+        if: steps.key.outputs.on == 'yes'
+        run: node scripts/sm/statsval.js || echo "statsval.js failed"
       - name: Copy the live pattern log (Cloudflare worker)
         if: steps.key.outputs.on == 'yes'
         env:
