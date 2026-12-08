@@ -77,6 +77,19 @@ const isFamous = L => !!L && (/champions league|europa league|conference league/
     }
   }
   const fits = {};
+  // Over 2.5 form: share of each team's last 12 league matches with 3+ goals, averaged (6+ each).
+  // Over 2.5 picks need 50%+ (Marios, 8 Dec 2026, after Zaragoza – Águilas: both sides 5 of 15).
+  // Backtest (17 leagues 2022–25, Over 2.5 at 1.80–2.40): form under 50% −6.5% vs −4.2% at bet365,
+  // −3.6% vs −1.3% at the best price; with a 2%+ edge over Pinnacle −4.9% (67) vs +3.2% (86).
+  const overForm = (lg, h, a, ts) => {
+    const rows = rowsByLeague[lg] || [];
+    const rate = t => {
+      const g = rows.filter(r => (r[2] === t || r[3] === t) && r[1] < ts && r[4] != null).sort((x, y) => y[1] - x[1]).slice(0, 12);
+      return g.length >= 6 ? g.filter(r => r[4] + r[5] > 2).length / g.length : null;
+    };
+    const x = rate(h), y = rate(a);
+    return x == null || y == null ? null : (x + y) / 2;
+  };
   const modelFor = rec => {
     if (!(rec.lg in fits)) fits[rec.lg] = Model.fit(rowsByLeague[rec.lg] || [], nowS);
     return Model.matrix(fits[rec.lg], rec.h, rec.a);
@@ -112,6 +125,7 @@ const isFamous = L => !!L && (/champions league|europa league|conference league/
         rules: rules.map(r => r.id), mot: [th, ta], famous: isFamous(st.leagues[rec.lg]),
         move: fair - series[0][1], open: firstB[1], n: o.n,
         live: o.at === lastSnap, model: Model.prob(mx, key), pin: last(o.pf) && o.pfAt === lastSnap ? last(o.pf)[1] : null,
+        form: key === 'O2.5' ? overForm(rec.lg, rec.h, rec.a, rec.ts) : null,
       });
     }
   }
@@ -135,7 +149,8 @@ const isFamous = L => !!L && (/champions league|europa league|conference league/
     // - our model must agree: its chance must be at least what the price needs (1 / price).
     //   (first 15 picks: model agreed 4/8 won, +€31; model disagreed 2/7 won, −€30)
     && x.edgeMkt >= (x.ref === 'pin' ? CFG.minEdgePin : CFG.minEdgeCons)
-    && x.model != null && x.model >= 1 / x.odds;
+    && x.model != null && x.model >= 1 / x.odds
+    && !(x.key === 'O2.5' && x.form != null && x.form < 0.5);
   const cands = sel.filter(ok).sort((a, b) => b.edge - a.edge);
   const fresh = [];
   for (const c of cands) {
@@ -151,7 +166,7 @@ const isFamous = L => !!L && (/champions league|europa league|conference league/
     log.picks.push({
       id, day: today, at: nowS, fid: c.fid, lg: c.lg, ts: c.ts, hn: c.hn, an: c.an, key: c.key, mk: c.mk, grp: c.grp,
       odds: c.odds, book: c.book, b365: c.b365 || undefined, minOdds: c.minOdds, ref: c.ref, fair0: r3(c.fair), edge0: r3(c.edge), edgeMkt: r3(c.edgeMkt), boost: c.boost || undefined,
-      rules: c.rules.length ? c.rules : undefined, mot: c.mot, move0: r3(c.move), model: r3(c.model), n: c.n,
+      rules: c.rules.length ? c.rules : undefined, mot: c.mot, move0: r3(c.move), model: r3(c.model), n: c.n, form0: c.form != null ? r3(c.form) : undefined,
     });
     have.add(id); usedFixtures.add(c.fid); count[c.grp] = (count[c.grp] || 0) + 1;
     const pk = log.picks[log.picks.length - 1];
