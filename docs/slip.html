@@ -51,6 +51,7 @@ td small{color:var(--mute)}
 <nav id="tabs">
   <button data-t="slip" class="on">Today</button>
   <button data-t="pin">Pinnacle picks</button>
+  <button data-t="sv">Stats value</button>
   <button data-t="value">Value board</button>
   <button data-t="movers">Price movers</button>
   <button data-t="past">Past picks</button>
@@ -61,6 +62,7 @@ td small{color:var(--mute)}
 <main>
   <section id="slip"></section>
   <section id="pin" class="hide"></section>
+  <section id="sv" class="hide"></section>
   <section id="value" class="hide">
     <div class="toolbar"><input type="search" id="q" placeholder="Team or league"><select id="mk"><option value="">All three markets</option><option value="win">Win (home or away)</option><option value="over25">Over 2.5 goals</option><option value="ht15">Over 1.5 goals, 1st half</option></select><select id="fam"><option value="">All leagues</option><option value="less">Lesser-known only</option></select><select id="ref"><option value="">Any reference</option><option value="pin">Pinnacle only</option></select></div>
     <div class="card tw"><table id="vt"></table></div>
@@ -208,6 +210,32 @@ fetch('data/sm/pinpicks.json', { cache: 'no-store' }).then(r => r.ok ? r.json() 
     <p><b>${P.logged}</b> picks · settled ${P.settled}, won ${P.won}, ${eur(P.profit)} (${sgn(P.roi)}) · beat Pinnacle's later price: ${P.clvN ? `${pct(P.clvPos, 0)} of ${P.clvN}, average ${sgn(P.clvAvg)}` : '–'}</p></div>
     <div class="card"><h2>Upcoming</h2>${d.upcoming.map(card).join('') || '<div class="empty">None right now.</div>'}</div>
     <div class="card"><h2>Past</h2>${d.history.map(card).join('') || '<div class="empty">None yet.</div>'}</div>`;
+});
+
+// Stats value (from 8 Dec 2026): corners and cards over/under, paper only.
+fetch('data/sm/statsval.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null).then(d => {
+  const box = $('#sv');
+  if (!d) { box.innerHTML = '<div class="card empty">Stats value starts with the next API-Football run.</div>'; return; }
+  const c = d.settings, P = d.perf;
+  const svRes = p => p.r == null ? (p.ts * 1000 < Date.now() ? '<span class="b">waiting</span>' : '') : p.void ? '<span class="b">void</span>'
+    : `<span class="b ${p.r > 0 ? 'ok' : 'no'}">${p.r > 0 ? 'won' : 'lost'} (${p.total})</span>`;
+  const card = p => `<div class="pk"><div><div class="what">${esc(p.pick)}${p.treble ? ' · treble' : ''}</div><div class="m">${esc(p.hn)} – ${esc(p.an)} · ${esc(p.lg)} · ${when(p.ts)}</div></div>
+    <div class="odds">${p.odds.toFixed(2)}<div class="m">${esc(p.book)}${p.b365 ? ` · bet365 ${p.b365.toFixed(2)}` : ''}</div></div>
+    <div class="why">Our chance ${pct(p.p)} vs market ${pct(p.fair0)} (${refName(p.ref)}) · edge ${sgn(p.edge0)} · expected ${p.lam} ${p.key[0] === 'C' ? 'corners' : 'cards'} (last ${p.nh}/${p.na} matches)${p.referee ? ` · referee ${esc(p.referee)}${p.refAvg != null ? ` ${p.refAvg} cards/match (${p.refN})` : ''}` : ''} · ${p.n} bookmakers
+    ${p.clv != null ? ` · <b>later price: ${sgn(p.clv)}</b>` : ''} ${svRes(p)} ${p.profit != null ? eur(p.profit) : ''}</div></div>`;
+  const line = (name, x) => `<tr><td>${name}</td><td class="n">${x.settled}</td><td class="n">${x.settled ? pct(x.won / x.settled, 0) : '–'}</td><td class="n">${eur(x.settled ? x.profit : null)}</td><td class="n">${sgn(x.roi)}</td><td class="n">${x.clvN ? `${pct(x.clvPos, 0)} of ${x.clvN}` : '–'}</td></tr>`;
+  const t = d.treble;
+  const T = P.trebles;
+  box.innerHTML = `<div class="card"><h2>Stats value — corners and cards (paper)</h2><p class="note">Total corners and total cards over/under. Our chance comes from each team's last ${c.N} matches (corners or cards for and against), the league's rate and, for cards, the referee's average (${c.minRef}+ matches). A pick needs the best price ${c.odds[0].toFixed(2)}–${c.odds[1].toFixed(2)} at ${c.minBooks}+ bookmakers, our chance × price ≥ ${(1 + c.minEdge).toFixed(2)}, and our chance within ${(c.maxGap * 100).toFixed(0)} points of the market's own chance. One pick per match, up to ${c.perDay} a day. Daily treble: the 3 best of the day at the ${String(c.trebleHour).padStart(2, '0')}:00 run, prices ${c.treble[0].toFixed(2)}–${c.treble[1].toFixed(2)} first. €10 paper stakes; not sent to Telegram yet.</p>
+    <table><tr><th></th><th class="n">Settled</th><th class="n">Won</th><th class="n">Profit</th><th class="n">Return</th><th class="n">Beat later price</th></tr>
+    ${line('All singles', P.all)}${line('Corners', P.corners)}${line('Cards', P.cards)}${line('Overs', P.over)}${line('Unders', P.under)}${line('Treble legs as singles', P.trebleLegs)}
+    <tr><td>Trebles</td><td class="n">${T.settled}</td><td class="n">${T.settled ? pct(T.won / T.settled, 0) : '–'}</td><td class="n">${eur(T.settled ? T.profit : null)}</td><td class="n">${T.settled ? sgn(T.profit / (T.settled * 10)) : '–'}</td><td></td></tr></table></div>
+    <div class="card"><h2>Today's treble${t && t.odds ? ` @ ${t.odds.toFixed(2)}` : ''}</h2>${t ? (t.legs.length ? d.trebleLegs.map(card).join('') : `<div class="empty">No treble today (${esc(t.none)}).</div>`) : '<div class="empty">Chosen at the first run after 06:00.</div>'}</div>
+    <div class="card"><h2>Today's picks</h2>${d.picks.filter(p => !p.treble).map(card).join('') || '<div class="empty">None yet.</div>'}</div>
+    <div class="card tw"><h2>Past trebles</h2><table><tr><th>Day</th><th>Legs</th><th class="n">Odds</th><th class="n">Result</th></tr>${d.trebles.filter(x => x.legs.length).map(x => `<tr><td>${esc(x.day)}</td><td><small>${x.legNames.map(esc).join('<br>')}</small></td><td class="n">${x.odds.toFixed(2)}</td><td class="n">${x.r == null ? 'open' : eur(x.profit)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">None yet.</td></tr>'}</table></div>
+    <div class="card"><h2>Past picks</h2>${d.history.map(card).join('') || '<div class="empty">None yet.</div>'}</div>
+    <div class="card tw"><h2>Value board (upcoming, all lines)</h2><table><tr><th>Match</th><th>Pick</th><th class="n">Price</th><th class="n">Ours</th><th class="n">Market</th><th class="n">Edge</th></tr>${d.board.map(x => `<tr><td>${esc(x.hn)} – ${esc(x.an)}<br><small>${esc(x.lg)} · ${when(x.ts)}</small></td><td>${esc(x.pick)}${x.gapOk ? '' : ' <small>(too far from market)</small>'}</td><td class="n">${x.odds.toFixed(2)}<br><small>${esc(x.book)} · ${x.n}</small></td><td class="n">${pct(x.p)}</td><td class="n">${pct(x.fair)}</td><td class="n">${sgn(x.edge)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing priced yet.</td></tr>'}</table>
+    <p class="note">${d.status.fixturesPriced} upcoming matches with corners/cards prices, ${d.status.modelled} with enough history; ${d.status.statsStored} past matches with corners and cards stored.</p></div>`;
 });
 
 function pressText(r) {
