@@ -7,6 +7,7 @@
 const S = require('../sm/smlib');
 const A = require('./aflib');
 const { parse, summarise } = require('../sm/odds');
+const CC = require('./ccodds');
 
 // Same as record() in scripts/sm/odds.js: keep only values that changed since the last snapshot.
 const r4 = x => Math.round(x * 1e4) / 1e4;
@@ -66,7 +67,11 @@ async function main() {
   const files = {};
   const fileOf = f => { const d = S.day(f.ts); return files[d] = files[d] || S.readJSON(S.p(`odds/${d}.json`), {}); };
   const leagues = new Set(st.oddsLeagues || []);
-  let items = 0, done = 0, empty = 0, unknown = 0, sharpSeen = 0, stop = null;
+  let items = 0, done = 0, empty = 0, unknown = 0, sharpSeen = 0, stop = null, cc = 0;
+  // Corners and cards prices (scripts/af/ccodds.js) go to data/af/ccodds/YYYY-MM-DD.json.
+  const ccFiles = {};
+  const ccFileOf = f => { const d = S.day(f.ts); return ccFiles[d] = ccFiles[d] || S.readJSON(S.p(`ccodds/${d}.json`), {}); };
+  const ccNames = {};
   for (let n = 0; n < DAYS && !stop; n++) {
     const date = new Date((nowS + n * 86400) * 1000).toISOString().slice(0, 10);
     let list = [];
@@ -77,6 +82,7 @@ async function main() {
       const f = up.get(item.fixture.id);
       if (!f) { unknown++; continue; }            // not in upcoming.json (started, or a skipped league)
       if (f.ts <= nowS + 300) continue;
+      try { if (CC.record(item, f, ccFileOf(f), tm, ccNames)) cc++; } catch (e) { console.log('ccodds', f.id, e.message); }
       const parsed = parse(rowsOf(item), f, marketName, nowS);
       if (!Object.keys(parsed.groups).length) { empty++; continue; }
       const sum = summarise(parsed, st.books);
@@ -91,8 +97,10 @@ async function main() {
     }
   }
   for (const [d, data] of Object.entries(files)) S.writeJSON(S.p(`odds/${d}.json`), data);
+  for (const [d, data] of Object.entries(ccFiles)) S.writeJSON(S.p(`ccodds/${d}.json`), data);
+  st.ccBetNames = ccNames; // which corners/cards markets the bookmakers offer (check list)
   st.oddsLeagues = [...leagues];
-  const log = { job: 'odds', items, recorded: done, noOdds: empty, notUpcoming: unknown, withPinnacle: sharpSeen, stopped: stop, calls: A.callCount(), left: A.remaining() };
+  const log = { job: 'odds', items, recorded: done, noOdds: empty, notUpcoming: unknown, withPinnacle: sharpSeen, cornersCards: cc, stopped: stop, calls: A.callCount(), left: A.remaining() };
   S.saveState(st, log);
   console.log('af/odds.js', JSON.stringify(log));
 }

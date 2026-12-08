@@ -28,10 +28,12 @@ const BACK_DAYS = 3, AHEAD_DAYS = 2;
     st.seasonLeague[sid] = f.league.id;
   }
   const fx = keep.map(A.compactFixture).filter(f => f.h && f.a);
+  // Referee (for the cards model in scripts/sm/statsval.js); usually named a day or two before.
+  const refOf = new Map(keep.map(f => [f.fixture.id, f.fixture.referee || null]));
   const added = S.addResults(fx, st);
   const t = S.now();
   const upcoming = fx.filter(f => f.ts > t - 3 * 3600 && f.hg == null && !A.DEAD.test(f.st))
-    .map(({ id, lg, sid, ts, st: state, h, a, hn, an }) => ({ id, lg, sid, ts, st: state, h, a, hn, an }))
+    .map(({ id, lg, sid, ts, st: state, h, a, hn, an }) => ({ id, lg, sid, ts, st: state, h, a, hn, an, ref: refOf.get(id) || undefined }))
     .sort((x, y) => x.ts - y.ts);
   S.writeJSON(S.p('upcoming.json'), { at: new Date(Date.now()).toISOString(), fixtures: upcoming });
   const log = { job: 'results', fixtures: rows.length, kept: fx.length, newResults: added, upcoming: upcoming.length, calls: A.callCount(), left: A.remaining() };
