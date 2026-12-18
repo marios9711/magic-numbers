@@ -81,7 +81,10 @@ async function send(text, replyTo) {
   }
 
   // Pinnacle picks (scripts/sm/pinpicks.js, from 2 Dec 2026): own message, own results, same skip rule.
-  const pins = S.readJSON(S.p('pinpicks.json'), { picks: [] }).picks;
+  // Under 2.5 picks stay paper only (Marios, 18 Dec 2026: Unders won 8 of 22, −€54, the whole loss of
+  // this list). They are still logged and graded on the site, just not sent here.
+  const PIN_TG_SKIP = new Set(['U2.5']);
+  const pins = S.readJSON(S.p('pinpicks.json'), { picks: [] }).picks.filter(p => !PIN_TG_SKIP.has(p.key));
   const pid = p => `pin:${p.id}`;
   const freshPin = pins.filter(p => !sentP.has(pid(p)) && p.ts > S.now()).sort((a, b) => a.ts - b.ts);
   if (freshPin.length) {
